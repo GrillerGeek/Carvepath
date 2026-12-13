@@ -126,7 +126,7 @@ fn an_underside_toolpath_rebuilds_for_side_2() {
     // The ball nose reaches the apex 15 mm down and never cuts below the model's edge (19 mm).
     let zs: Vec<f64> = ops.iter().flat_map(|o| o.passes.iter().flat_map(|p| p.moves.iter().map(|m| m.to[2]))).collect();
     let deepest = zs.iter().copied().fold(f64::MAX, f64::min);
-    assert!(deepest >= -19.0 - 1e-6 && deepest < -15.0, "deepest {deepest}");
+    assert!((-19.0 - 1e-6..-15.0).contains(&deepest), "deepest {deepest}");
     let (ops1, side1) = rebuild(&finishing(false), &serde_json::Value::Null, &st, &mut Models::default(), run).unwrap();
     assert_eq!(side1, Side::One);
     assert!(!ops1.is_empty());
