@@ -636,10 +636,12 @@ pub fn rebuild(
                 hm
             }
         };
-        // The Job Setup's model position lowers the model in the material.
-        let gap = crate::setup::gap_for_map(&hm, src.top_offset, setup);
+        // The Job Setup's model position lowers the model in the material (for the underside:
+        // measured from the material's underside, the face up once it is turned over).
+        let side = relief_side(def, setup)?;
+        let gap = crate::setup::gap_for_side(&hm, src.top_offset, setup, side == Side::Two);
         crate::setup::lower_model(&mut hm, gap);
-        return Ok((compute_relief(def, &hm)?, Side::One));
+        return Ok((compute_relief(def, &hm)?, side));
     }
     let inspected = run("sketch.inspect", serde_json::json!({ "sketch": def.sketch }))?;
     let sketch = crate::parse_sketch(&inspected.to_string()).map_err(|e| Error(format!("{}: {e}", def.name)))?;
@@ -649,6 +651,20 @@ pub fn rebuild(
     };
     to_machine(&mut o, plane.origin, plane.x_dir, plane.y_dir).map_err(|e| Error(format!("{} ({}): {e}", def.name, def.sketch)))?;
     Ok((o, if plane.faces_down() { Side::Two } else { Side::One }))
+}
+
+/// The side a 3D toolpath from a body cuts: side 2 when it cuts the model's underside, which
+/// needs a double-sided job.
+pub fn relief_side(def: &ToolpathDef, setup: &crate::setup::Setup) -> Result<crate::setup::Side, Error> {
+    use crate::setup::Side;
+    let under = def.kind.relief().is_some_and(|(s, _)| s.underside);
+    if !under {
+        return Ok(Side::One);
+    }
+    if !setup.job.is_some_and(|j| j.double_sided()) {
+        return err(format!("{} cuts the model's underside (side 2): set Job Setup › Job type to double sided", def.name));
+    }
+    Ok(Side::Two)
 }
 
 /// FNV-1a of `text`, as 16 hex digits: stable across runs and builds, unlike std's hasher (and

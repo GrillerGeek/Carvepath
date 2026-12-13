@@ -32,11 +32,15 @@ pub struct ReliefSource {
     /// With an automatic resolution: samples across, relative to the standard 600 (the job's
     /// modeling resolution).
     pub detail: f64,
+    /// Cut the model's underside, from side 2 of a double-sided job: the model is read from
+    /// below, as it lies once the material is turned over.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub underside: bool,
 }
 
 impl Default for ReliefSource {
     fn default() -> Self {
-        ReliefSource { scale: 1.0, z_scale: 1.0, top_offset: 0.0, resolution: 0.0, detail: 1.0 }
+        ReliefSource { scale: 1.0, z_scale: 1.0, top_offset: 0.0, resolution: 0.0, detail: 1.0, underside: false }
     }
 }
 
@@ -122,7 +126,7 @@ impl ReliefSource {
         let z: Vec<f64> = samples.iter().map(|s| s.map_or(floor, |mz| map(mz).max(floor))).collect();
         let hits = samples.iter().filter(|s| s.is_some()).count();
         if hits == 0 {
-            return err("no ray from above met the model");
+            return err(if self.underside { "no ray from below met the model" } else { "no ray from above met the model" });
         }
         Ok(Heightmap {
             nx: g.nx,
@@ -865,6 +869,14 @@ pub fn place_mesh(pos: &mut [[f64; 3]], world_min: [f64; 3], world_max: [f64; 3]
     Some(())
 }
 
+/// Turn a mesh upside down about the middle of its box's height (`min_z`..`max_z`), keeping XY:
+/// its underside then faces up, as seen from below. The box stays the same.
+pub fn turn_over(pos: &mut [[f64; 3]], min_z: f64, max_z: f64) {
+    for p in pos.iter_mut() {
+        p[2] = min_z + max_z - p[2];
+    }
+}
+
 /// How a model was read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadBy {
@@ -896,7 +908,7 @@ pub const CACHE_ENTRIES: usize = 4;
 pub fn cache_key(body: &str, min: [f64; 3], max: [f64; 3], faces: u64, src: &ReliefSource, g: &GridSpec) -> String {
     let r = |v: f64| (v * 1e4).round() / 1e4;
     format!(
-        "{body}|{:?}|{:?}|{faces}|{}x{}@{},{},{}|s{},{},{}",
+        "{body}|{:?}|{:?}|{faces}|{}x{}@{},{},{}|s{},{},{}{}",
         min.map(r),
         max.map(r),
         g.nx,
@@ -906,7 +918,8 @@ pub fn cache_key(body: &str, min: [f64; 3], max: [f64; 3], faces: u64, src: &Rel
         r(g.d),
         src.scale,
         src.z_scale,
-        src.top_offset
+        src.top_offset,
+        if src.underside { "|under" } else { "" }
     )
 }
 
@@ -1044,6 +1057,9 @@ pub fn read_body(
         if place_mesh(&mut pos, min, max, tol).is_none() {
             break; // turned or scaled in the design: rays see it as placed
         }
+        if src.underside {
+            turn_over(&mut pos, min[2], max[2]);
+        }
         let samples = sample_mesh(&g, &pos, &tris);
         let key = cache_key(body, min, max, faces, src, &g);
         return Ok(ReadModel { map: src.heightmap(&g, min, max, &samples)?, top: max, by: ReadBy::Mesh, key, note: None });
@@ -1083,7 +1099,10 @@ pub fn read_body(
     if let Some(map) = cache_lookup(cached, &key) {
         return Ok(ReadModel { map, top: max, by: ReadBy::Cache, key, note });
     }
-    let above = max[2] + 1.0 + (max[2] - min[2]).abs() * 0.01;
+    // From above, or for the underside from below: the first surface each ray meets, turned
+    // over about the box's middle so the underside reads as a top.
+    let margin = 1.0 + (max[2] - min[2]).abs() * 0.01;
+    let (start, dir) = if src.underside { (min[2] - margin, 1.0) } else { (max[2] + margin, -1.0) };
     let mut samples = Vec::with_capacity(g.count());
     let mut k = 0;
     while k < g.count() {
@@ -1091,11 +1110,12 @@ pub fn read_body(
         let rays: Vec<serde_json::Value> = (k..k + n)
             .map(|q| {
                 let p = g.point(q);
-                serde_json::json!({ "origin": [p[0], p[1], above], "dir": [0.0, 0.0, -1.0] })
+                serde_json::json!({ "origin": [p[0], p[1], start], "dir": [0.0, 0.0, dir] })
             })
             .collect();
         let reply = run("view.pick", serde_json::json!({ "rays": rays, "all": true }))?;
-        samples.extend(parse_pick(&reply, body, n)?);
+        let hits = parse_pick(&reply, body, n)?;
+        samples.extend(hits.into_iter().map(|z| if src.underside { z.map(|z| min[2] + max[2] - z) } else { z }));
         k += n;
     }
     Ok(ReadModel { map: src.heightmap(&g, min, max, &samples)?, top: max, by: ReadBy::Rays, key, note })

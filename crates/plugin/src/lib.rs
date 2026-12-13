@@ -494,14 +494,24 @@ fn save_relief(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginErr
     if record_model_thickness(&mut st, setup::model_depth(&hm) - src.top_offset) {
         values.extend(setup_values(&st));
     }
-    let gap = setup::gap_for_map(&hm, src.top_offset, &st);
-    setup::lower_model(&mut hm, gap);
     let mut job = read_job()?;
     let def = new_def(&job, kind, p, body.clone(), Vec::new(), Vec::new(), form);
+    // An underside toolpath cuts side 2, its model placed from the material's underside.
+    let side = carvepath_engine::job::relief_side(&def, &st).map_err(|e| bad("underside", e.0))?;
+    let gap = setup::gap_for_side(&hm, src.top_offset, &st, side == setup::Side::Two);
+    setup::lower_model(&mut hm, gap);
     let ops = compute_relief(&def, &hm).map_err(|e| bad("settings", e.to_string()))?;
     let shown = if flag(p, "preview", true) {
         let light = for_drawing(&def, ((hm.nx.max(hm.ny) - 1) as f64) * hm.d);
-        let shown = compute_relief(&light, &hm).map_err(|e| bad("settings", e.to_string()))?;
+        let mut shown = compute_relief(&light, &hm).map_err(|e| bad("settings", e.to_string()))?;
+        // Side 2 cuts up from the material's underside: drawn where it cuts in the design.
+        if side == setup::Side::Two
+            && let Some(j) = st.job
+        {
+            for m in shown.iter_mut().flat_map(|o| o.passes.iter_mut()).flat_map(|p| p.moves.iter_mut()) {
+                m.to[2] = -j.thickness - m.to[2];
+            }
+        }
         // Toolpath Z0 is the top of the material, the design's XY plane, as for every other
         // toolpath and the Job material drawing (the G-code's Z0).
         Some((relief::thin_for_preview(&shown, 12_000), Plane::xy(0.0)))

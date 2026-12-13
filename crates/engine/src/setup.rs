@@ -760,6 +760,17 @@ pub fn gap_for_map(hm: &crate::relief::Heightmap, top_offset: f64, setup: &Setup
     setup.model_gap_above(model_depth(hm) - top_offset).unwrap_or(0.0)
 }
 
+/// How far to lower a body's height map read from the side it cuts: [`gap_for_map`] for side 1,
+/// and for the underside (side 2, the map read from below) the material left under the model
+/// once side 1's gap above it is taken: thickness - gap above - model thickness.
+pub fn gap_for_side(hm: &crate::relief::Heightmap, top_offset: f64, setup: &Setup, underside: bool) -> f64 {
+    let above = gap_for_map(hm, top_offset, setup);
+    match (underside, setup.job) {
+        (true, Some(j)) => (j.thickness - above - (model_depth(hm) - top_offset)).max(0.0),
+        _ => above,
+    }
+}
+
 /// Warnings about the tools themselves: a cut deeper than the tool can reach (its flute length,
 /// or for a V-bit the depth at which it is full width). Then what each operation couldn't do
 /// as asked (a shape too short for its tabs).

@@ -80,7 +80,8 @@ current values.
 - **Modeling resolution**: how finely 3D toolpaths sample their model.
 
 Double-sided jobs need no side switching: a toolpath whose sketch faces up cuts side 1, and one
-whose sketch is on the underside (facing down) cuts side 2. Export writes a set of files for each
+whose sketch is on the underside (facing down) cuts side 2. A 3D Roughing or 3D Finishing from a
+body cuts the body's underside on side 2 when its **Underside (side 2)** box is ticked. Export writes a set of files for each
 side, with side 2 mirrored for the flip. It also warns, at the top of a side's first file, when a
 toolpath cuts into the bed or runs off the material.
 
