@@ -700,7 +700,7 @@ fn job_setup(p: &Value) -> Result<Value, PluginError> {
         "material_corner": [r(j.x), r(j.y)],
         "x0_y0_at": [r(ox), r(oy)],
         "z0": match j.z_zero { setup::ZZero::Surface => "top of the material", setup::ZZero::Bed => "machine bed (underside of the material)" },
-        "side_2": if double { json!({ "flip": word(j.flip), "z0_same_side": j.zero_same_side, "how": "toolpaths whose sketch faces down (on the underside) cut side 2; export each side to its own file" }) } else { Value::Null },
+        "side_2": if double { json!({ "flip": word(j.flip), "z0_same_side": j.zero_same_side, "how": "toolpaths whose sketch faces down (on the underside), and 3D toolpaths with Underside ticked, cut side 2; export each side to its own file" }) } else { Value::Null },
         "modeling_resolution": word(j.resolution),
         "preview": preview,
         "note": "G-code from File › Export now uses this setup; existing toolpaths need no change.",
