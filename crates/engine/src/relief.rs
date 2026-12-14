@@ -200,6 +200,26 @@ impl Heightmap {
     fn at(&self, i: i64, j: i64) -> f64 {
         if i < 0 || j < 0 || i >= self.nx as i64 || j >= self.ny as i64 { self.floor } else { self.z[j as usize * self.nx + i as usize] }
     }
+    /// Where the model is: the points above the floor (a body's map is the floor where no ray
+    /// met the body, and round it once grown by [`Heightmap::with_border`]).
+    pub fn over_model(&self) -> Vec<bool> {
+        self.z.iter().map(|&z| z > self.floor + 1e-6).collect()
+    }
+    /// Where a tool's centre may go under a model-boundary machining limit: over the model's
+    /// outline, or up to `offset` mm from it. The outline leaves out the model's parts narrower
+    /// than `thin` mm (its tabs), so the tool cuts the part free round them and they stay
+    /// joined to the material beyond.
+    pub fn within_boundary(&self, offset: f64, thin: f64) -> Vec<bool> {
+        let over = self.over_model();
+        let k = (thin.max(0.0) / 2.0 / self.d).floor() as usize;
+        let outline = grow(
+            &grow(&over.iter().map(|o| !o).collect::<Vec<_>>(), self.nx, self.ny, k).iter().map(|o| !o).collect::<Vec<_>>(),
+            self.nx,
+            self.ny,
+            k,
+        );
+        grow(&outline, self.nx, self.ny, (offset.max(0.0) / self.d).floor() as usize)
+    }
     pub fn lowest(&self) -> f64 {
         self.z.iter().copied().fold(f64::MAX, f64::min)
     }
@@ -395,6 +415,20 @@ pub struct FinishParams {
     /// How far the path may stray from the sampled surface when points are
     /// merged, mm.
     pub tolerance: f64,
+    /// Machining limit: keep the tool's centre over the model (its outline seen from above),
+    /// leaving the material round it uncut, as Vectric's Model Boundary does. A double-sided
+    /// part's tabs then hold it to that material.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub model_boundary: bool,
+    /// How far past the model's outline the tool's centre may go, mm. None: just over the
+    /// tool's radius, so the tool comes down to the floor beside the model and cuts it free
+    /// there (a part's tabs, longer than that, keep it held).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boundary_offset: Option<f64>,
+    /// Parts of the model narrower than this, mm, are tabs: the boundary leaves them out, so
+    /// they reach across the cut round the part. None: [`DEFAULT_TAB_WIDTH`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_width: Option<f64>,
     #[serde(flatten)]
     pub source: ReliefSource,
     /// A grayscale image as the model, instead of a body.
@@ -408,6 +442,9 @@ impl Default for FinishParams {
             direction: RasterDir::X,
             allowance: 0.0,
             tolerance: 0.005,
+            model_boundary: false,
+            boundary_offset: None,
+            tab_width: None,
             source: ReliefSource::default(),
             image: None,
         }
@@ -451,6 +488,64 @@ fn raster(zc: &Heightmap, s: f64, along_y: bool) -> Vec<[f64; 3]> {
     out
 }
 
+/// `mask` grown by `k` cells all round (a disc).
+fn grow(mask: &[bool], nx: usize, ny: usize, k: usize) -> Vec<bool> {
+    if k == 0 {
+        return mask.to_vec();
+    }
+    let k = k as i64;
+    let disk: Vec<(i64, i64)> = (-k..=k).flat_map(|dj| (-k..=k).map(move |di| (di, dj))).filter(|(di, dj)| di * di + dj * dj <= k * k).collect();
+    let (nx, ny) = (nx as i64, ny as i64);
+    let at = |i: i64, j: i64| i >= 0 && j >= 0 && i < nx && j < ny && mask[(j * nx + i) as usize];
+    let mut out = mask.to_vec();
+    for j in 0..ny {
+        for i in 0..nx {
+            // Only an edge point grows the mask: inside points are covered by their neighbours.
+            if !at(i, j) || [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|(a, b)| at(i + a, j + b)) {
+                continue;
+            }
+            for &(di, dj) in &disk {
+                let (x, y) = (i + di, j + dj);
+                if x >= 0 && y >= 0 && x < nx && y < ny {
+                    out[(y * nx + x) as usize] = true;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Tabs are at most this wide (mm) unless a toolpath says otherwise: wider than a carving's
+/// tabs, narrower than a handle.
+pub const DEFAULT_TAB_WIDTH: f64 = 8.0;
+
+/// A model boundary's offset: as set, else four cells past the tool's radius.
+fn boundary_offset(set: Option<f64>, tool: &Tool, d: f64) -> f64 {
+    set.filter(|o| o.is_finite() && *o >= 0.0).unwrap_or(tool.radius() + 4.0 * d)
+}
+
+/// The runs of `pts` whose points lie over the model (`inside`, per grid point of `g`): a raster
+/// cut where it leaves the model, to go on where it comes back. Runs of one point are dropped.
+fn runs_over(g: &Heightmap, inside: &[bool], pts: Vec<[f64; 3]>) -> Vec<Vec<[f64; 3]>> {
+    let over = |p: &[f64; 3]| {
+        let i = ((p[0] - g.x0) / g.d).round();
+        let j = ((p[1] - g.y0) / g.d).round();
+        i >= 0.0 && j >= 0.0 && (i as usize) < g.nx && (j as usize) < g.ny && inside[j as usize * g.nx + i as usize]
+    };
+    let mut runs: Vec<Vec<[f64; 3]>> = Vec::new();
+    let mut cur: Vec<[f64; 3]> = Vec::new();
+    for p in pts {
+        if over(&p) {
+            cur.push(p);
+        } else if !cur.is_empty() {
+            runs.push(std::mem::take(&mut cur));
+        }
+    }
+    runs.push(cur);
+    runs.retain(|r| r.len() >= 2);
+    runs
+}
+
 pub fn finishing(hm: &Heightmap, p: &FinishParams) -> Result<Operation, Error> {
     let t = &p.tool;
     if !(t.diameter > 0.0) {
@@ -477,9 +572,20 @@ pub fn finishing(hm: &Heightmap, p: &FinishParams) -> Result<Operation, Error> {
         RasterDir::Y => &[true],
         RasterDir::Xy => &[false, true],
     };
+    let inside = p.model_boundary.then(|| hm.within_boundary(boundary_offset(p.boundary_offset, t, hm.d), p.tab_width.unwrap_or(DEFAULT_TAB_WIDTH)));
     for &along_y in dirs {
-        let pts = simplify(&raster(&zc, s, along_y), tol);
-        passes.push(Pass { moves: pts.into_iter().map(|to| Move { to, rapid: false }).collect() });
+        let pts = raster(&zc, s, along_y);
+        let runs = match &inside {
+            Some(m) => runs_over(&zc, m, pts),
+            None => vec![pts],
+        };
+        for run in runs {
+            let pts = simplify(&run, tol);
+            passes.push(Pass { moves: pts.into_iter().map(|to| Move { to, rapid: false }).collect() });
+        }
+    }
+    if passes.is_empty() {
+        return err("nothing to finish: no part of the model is inside the machining limit");
     }
     Ok(Operation { name: "3D Finishing".into(), tool: t.clone(), passes, warnings: Vec::new(), dwell_s: 0.0 })
 }
@@ -495,6 +601,18 @@ pub struct RoughParams {
     /// Material left over the surface for finishing, mm.
     pub allowance: f64,
     pub ramp_angle_deg: f64,
+    /// Machining limit: keep the tool's centre over the model (see [`FinishParams`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub model_boundary: bool,
+    /// How far past the model's outline the tool's centre may go, mm. None: just over the
+    /// tool's radius, so the tool comes down to the floor beside the model and cuts it free
+    /// there (a part's tabs, longer than that, keep it held).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boundary_offset: Option<f64>,
+    /// Parts of the model narrower than this, mm, are tabs: the boundary leaves them out, so
+    /// they reach across the cut round the part. None: [`DEFAULT_TAB_WIDTH`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_width: Option<f64>,
     #[serde(flatten)]
     pub source: ReliefSource,
     /// A grayscale image as the model, instead of a body.
@@ -507,6 +625,9 @@ impl Default for RoughParams {
             tool: Tool { kind: ToolKind::EndMill, diameter: 3.175, stepover: 0.4, pass_depth: 1.0, ..Tool::default() },
             allowance: 0.3,
             ramp_angle_deg: 3.0,
+            model_boundary: false,
+            boundary_offset: None,
+            tab_width: None,
             source: ReliefSource::default(),
             image: None,
         }
@@ -677,7 +798,17 @@ pub fn roughing(hm: &Heightmap, p: &RoughParams) -> Result<Operation, Error> {
     if p.allowance < 0.0 {
         return err("allowance can't be negative");
     }
-    let zc = hm.compensate(t, p.allowance).dilated();
+    let mut zc = hm.compensate(t, p.allowance).dilated();
+    if p.model_boundary {
+        // Off the model the tool may not go down at all: the stock top there.
+        for (z, over) in
+            zc.z.iter_mut().zip(hm.within_boundary(boundary_offset(p.boundary_offset, t, hm.d), p.tab_width.unwrap_or(DEFAULT_TAB_WIDTH)))
+        {
+            if !over {
+                *z = z.max(0.0);
+            }
+        }
+    }
     let lowest = zc.lowest();
     if lowest > -1e-6 {
         return err("nothing to rough: with this allowance the model doesn't reach below the stock top");

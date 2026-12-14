@@ -15,6 +15,19 @@ from this repository and released together.
 - Fixed: **3D Roughing** ramped round spots the tool all but covers (a ring shorter than the tool
   is wide) hundreds of times over, so a spoon's top made 3.4 million moves and ran out of the
   plugin's 128 MiB. It now plunges into those spots: the same spoon roughs in 373,000 moves.
+- New: **Machining limit: model boundary** on 3D Roughing and 3D Finishing from a body, on by
+  default for new toolpaths (saved ones keep cutting as before). The tool's centre stays within
+  the model's outline plus just over its radius, so it cuts the part free beside it and leaves
+  the material beyond uncut, as Vectric's Model Boundary does. Parts of the model narrower than
+  **Tabs narrower than** (8 mm) are left out of the outline, so a tabbed model's tabs reach
+  across the cut and hold the part to the material through both sides of a double-sided job.
+  Before, the whole box round the model was cut to its floor and a tabbed spoon came loose.
+- New: Job Setup › **Move the model into the material** (on). Making a 3D toolpath moves its body
+  up or down so it sits in the material where the model position puts it, as it will be cut.
+  The toolpaths are the same either way; an STL imported centred on Z0 no longer shows half
+  above the material.
+- Changed: Export G-code may use 10 times the compute (fuel) it did, so a job with several 3D
+  toolpaths exports as one file per side.
 
 ## 0.5.0: Tool dropdowns by name, buttons without an empty dialog
 

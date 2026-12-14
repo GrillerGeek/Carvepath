@@ -131,6 +131,9 @@ pub struct JobSetup {
     pub model_position: Option<ModelPosition>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_gap: Option<f64>,
+    /// Move a 3D toolpath's body into the material, where the model position puts it, so the
+    /// design shows the model where it will be cut. Setups from before it existed: on.
+    pub place_model: bool,
 }
 
 impl Default for JobSetup {
@@ -153,6 +156,7 @@ impl Default for JobSetup {
             resolution: Resolution::Standard,
             model_position: None,
             model_gap: None,
+            place_model: true,
         }
     }
 }
@@ -769,6 +773,23 @@ pub fn gap_for_side(hm: &crate::relief::Heightmap, top_offset: f64, setup: &Setu
         (true, Some(j)) => (j.thickness - above - (model_depth(hm) - top_offset)).max(0.0),
         _ => above,
     }
+}
+
+/// How far to move a body up (+) or down (-) so that it sits in the material where the Job
+/// Setup's model position puts it: its top (less `top_offset`, which the toolpath trims off) the
+/// gap below the material top. A body read from below (`underside`) has `top_offset` trimmed off
+/// its bottom instead. `min_z` and `max_z` are the body's box. None: no Job Setup, placing is
+/// off, or the body is already there (within 1 µm).
+pub fn body_lift(min_z: f64, max_z: f64, top_offset: f64, underside: bool, setup: &Setup) -> Option<f64> {
+    let j = setup.job?;
+    if !j.place_model || !(min_z.is_finite() && max_z.is_finite()) || max_z < min_z {
+        return None;
+    }
+    let depth = (max_z - min_z - top_offset).max(0.0);
+    let above = setup.model_gap_above(depth)?;
+    // Where the model's used part starts: its top, or from below its bottom.
+    let dz = if underside { -(above + depth) - (min_z + top_offset) } else { -above - (max_z - top_offset) };
+    (dz.abs() > 1e-3).then_some(dz)
 }
 
 /// Warnings about the tools themselves: a cut deeper than the tool can reach (its flute length,
