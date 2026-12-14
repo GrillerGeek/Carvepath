@@ -12,6 +12,9 @@ from this repository and released together.
   with side 2's files, mirrored for the flip like every other side-2 toolpath. Both faces of a
   carved part (a spoon, a spatula) now come from one body in one design. A single-sided job
   refuses it with a note to set the job type. Image reliefs still cut side 1 only.
+- Fixed: **3D Roughing** ramped round spots the tool all but covers (a ring shorter than the tool
+  is wide) hundreds of times over, so a spoon's top made 3.4 million moves and ran out of the
+  plugin's 128 MiB. It now plunges into those spots: the same spoon roughs in 373,000 moves.
 
 ## 0.5.0: Tool dropdowns by name, buttons without an empty dialog
 

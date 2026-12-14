@@ -708,7 +708,12 @@ pub fn roughing(hm: &Heightmap, p: &RoughParams) -> Result<Operation, Error> {
                         if let Some(c) = current.take() {
                             passes.push(c);
                         }
-                        let pts = ramp_closed(&ring, level, prev, p.ramp_angle_deg);
+                        // A ring shorter than the tool is wide is a spot the tool all but covers:
+                        // a ramp round it would circle it hundreds of times (a 3 mm step at 3
+                        // degrees is 60 mm of ramp), so the tool plunges there instead.
+                        let perimeter: f64 = ring.iter().zip(ring.iter().cycle().skip(1)).map(|(a, b)| (b[0] - a[0]).hypot(b[1] - a[1])).sum();
+                        let angle = if perimeter < t.diameter { 0.0 } else { p.ramp_angle_deg };
+                        let pts = ramp_closed(&ring, level, prev, angle);
                         current = Some(Pass { moves: pts.into_iter().map(|to| Move { to, rapid: false }).collect() });
                     }
                 }
