@@ -302,8 +302,17 @@ fn for_drawing(def: &ToolpathDef, span: f64) -> ToolpathDef {
 /// The toolpath's settings, with a library tool's exact shape, flutes and number when the form
 /// names one ("tool").
 fn kind_for(t: &Toolpath, p: &Value) -> Result<Kind, PluginError> {
-    let detail = read_setup()?.job.map_or(1.0, |j| j.resolution.detail());
+    let st = read_setup()?;
+    let detail = st.job.map_or(1.0, |j| j.resolution.detail());
     let mut kind = form::toolpath_kind_from_form(t, p, detail)?;
+    // The mid-plane stop is for double-sided jobs: one side alone cuts round the model to its far side.
+    if !st.job.is_some_and(|j| j.double_sided()) {
+        match &mut kind {
+            Kind::Roughing3d(r) => r.mid_plane = None,
+            Kind::Finishing3d(f) => f.mid_plane = None,
+            _ => {}
+        }
+    }
     if let Some(tool) = tooldb::lookup(p)? {
         kind.use_library_tool(&tool).map_err(|e| bad("tool", e.0))?;
     }

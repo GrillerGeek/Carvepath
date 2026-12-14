@@ -220,6 +220,19 @@ impl Heightmap {
         );
         grow(&outline, self.nx, self.ny, (offset.max(0.0) / self.d).floor() as usize)
     }
+    /// The model's mid-plane: halfway between its highest point and the floor (its far side).
+    pub fn mid_plane(&self) -> f64 {
+        let top = self.z.iter().copied().filter(|&z| z > self.floor + 1e-6).fold(self.floor, f64::max);
+        (top + self.floor) / 2.0
+    }
+    /// Off the model (`hm`, the map this was compensated from), no lower than `limit`.
+    fn limit_off_model(&mut self, hm: &Heightmap, limit: f64) {
+        for (z, over) in self.z.iter_mut().zip(hm.over_model()) {
+            if !over {
+                *z = z.max(limit);
+            }
+        }
+    }
     pub fn lowest(&self) -> f64 {
         self.z.iter().copied().fold(f64::MAX, f64::min)
     }
@@ -429,6 +442,12 @@ pub struct FinishParams {
     /// they reach across the cut round the part. None: [`DEFAULT_TAB_WIDTH`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tab_width: Option<f64>,
+    /// Double-sided: stop at the model's mid-plane, this far (mm) past it, where no model is
+    /// under the tool's centre: each side then cuts round the part only halfway, meeting the
+    /// other side's cut. The model's own surface is followed at any depth. None: down to the
+    /// model's far side.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mid_plane: Option<f64>,
     #[serde(flatten)]
     pub source: ReliefSource,
     /// A grayscale image as the model, instead of a body.
@@ -445,6 +464,7 @@ impl Default for FinishParams {
             model_boundary: false,
             boundary_offset: None,
             tab_width: None,
+            mid_plane: None,
             source: ReliefSource::default(),
             image: None,
         }
@@ -518,6 +538,8 @@ fn grow(mask: &[bool], nx: usize, ny: usize, k: usize) -> Vec<bool> {
 /// Tabs are at most this wide (mm) unless a toolpath says otherwise: wider than a carving's
 /// tabs, narrower than a handle.
 pub const DEFAULT_TAB_WIDTH: f64 = 8.0;
+/// How far past the model's mid-plane each side of a double-sided job cuts, mm.
+pub const DEFAULT_MID_PLANE_OVERLAP: f64 = 0.5;
 
 /// A model boundary's offset: as set, else four cells past the tool's radius.
 fn boundary_offset(set: Option<f64>, tool: &Tool, d: f64) -> f64 {
@@ -563,7 +585,10 @@ pub fn finishing(hm: &Heightmap, p: &FinishParams) -> Result<Operation, Error> {
     let raw = hm.compensate(t, p.allowance);
     let crest = raw.crest_safe();
     let dil = raw.dilated();
-    let zc = Heightmap { z: crest.z.iter().zip(&dil.z).map(|(c, m)| c.max(m - raw.d)).collect(), ..raw };
+    let mut zc = Heightmap { z: crest.z.iter().zip(&dil.z).map(|(c, m)| c.max(m - raw.d)).collect(), ..raw };
+    if let Some(o) = p.mid_plane {
+        zc.limit_off_model(hm, hm.mid_plane() - o.max(0.0));
+    }
     let s = t.stepover_width();
     let tol = p.tolerance.max(1e-4);
     let mut passes = Vec::new();
@@ -613,6 +638,12 @@ pub struct RoughParams {
     /// they reach across the cut round the part. None: [`DEFAULT_TAB_WIDTH`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tab_width: Option<f64>,
+    /// Double-sided: stop at the model's mid-plane, this far (mm) past it, where no model is
+    /// under the tool's centre: each side then cuts round the part only halfway, meeting the
+    /// other side's cut. The model's own surface is followed at any depth. None: down to the
+    /// model's far side.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mid_plane: Option<f64>,
     #[serde(flatten)]
     pub source: ReliefSource,
     /// A grayscale image as the model, instead of a body.
@@ -628,6 +659,7 @@ impl Default for RoughParams {
             model_boundary: false,
             boundary_offset: None,
             tab_width: None,
+            mid_plane: None,
             source: ReliefSource::default(),
             image: None,
         }
@@ -799,6 +831,10 @@ pub fn roughing(hm: &Heightmap, p: &RoughParams) -> Result<Operation, Error> {
         return err("allowance can't be negative");
     }
     let mut zc = hm.compensate(t, p.allowance).dilated();
+    let limit = p.mid_plane.map(|o| hm.mid_plane() - o.max(0.0));
+    if let Some(l) = limit {
+        zc.limit_off_model(hm, l);
+    }
     if p.model_boundary {
         // Off the model the tool may not go down at all: the stock top there.
         for (z, over) in
@@ -818,7 +854,17 @@ pub fn roughing(hm: &Heightmap, p: &RoughParams) -> Result<Operation, Error> {
     let tol = 0.005;
     let mut passes: Vec<Pass> = Vec::new();
     let mut prev = 0.0;
-    for depth in pass_depths(-lowest, t.pass_depth) {
+    // With a mid-plane stop, a level on the limit itself: round the model the tool then clears
+    // right down to it, and goes on in steps of its own only where the model is deeper.
+    let depths = match limit {
+        Some(l) if l < 0.0 && l > lowest + 1e-6 => {
+            let mut d = pass_depths(-l, t.pass_depth);
+            d.extend(pass_depths(l - lowest, t.pass_depth).into_iter().map(|x| x - l));
+            d
+        }
+        _ => pass_depths(-lowest, t.pass_depth),
+    };
+    for depth in depths {
         let level = -depth;
         for (outer, holes) in level_regions(&zc, level, tol) {
             let rings = concentric_loops(&outer, &holes, -r, r, so, 0.1);

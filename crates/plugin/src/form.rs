@@ -392,6 +392,7 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
                 model_boundary: model_boundary(p)?,
                 boundary_offset: None,
                 tab_width: Some(num(p, "tab_width", carvepath_engine::relief::DEFAULT_TAB_WIDTH)?),
+                mid_plane: mid_plane(p)?,
                 source: relief_source(p, detail)?,
                 image: image_relief(p)?,
             })
@@ -406,6 +407,7 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
                 model_boundary: model_boundary(p)?,
                 boundary_offset: None,
                 tab_width: Some(num(p, "tab_width", carvepath_engine::relief::DEFAULT_TAB_WIDTH)?),
+                mid_plane: mid_plane(p)?,
                 source: relief_source(p, detail)?,
                 image: image_relief(p)?,
             })
@@ -488,6 +490,15 @@ fn image_relief(p: &Value) -> Result<Option<ImageRelief>, PluginError> {
 /// model). On unless the form says otherwise, as in Vectric.
 fn model_boundary(p: &Value) -> Result<bool, PluginError> {
     Ok(flag(p, "model_boundary", true) && image_relief(p)?.is_none())
+}
+
+/// Double-sided: how far past the model's mid-plane each side cuts, when it stops there (on by
+/// default; a single-sided job turns it off, see `kind_for`).
+fn mid_plane(p: &Value) -> Result<Option<f64>, PluginError> {
+    if !flag(p, "mid_plane", true) || image_relief(p)?.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(num(p, "mid_plane_overlap", carvepath_engine::relief::DEFAULT_MID_PLANE_OVERLAP)?.max(0.0)))
 }
 
 fn relief_source(p: &Value, detail: f64) -> Result<ReliefSource, PluginError> {

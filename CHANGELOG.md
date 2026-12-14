@@ -26,6 +26,13 @@ from this repository and released together.
   up or down so it sits in the material where the model position puts it, as it will be cut.
   The toolpaths are the same either way; an STL imported centred on Z0 no longer shows half
   above the material.
+- New: **Stop at the model's mid-plane** on 3D Roughing and 3D Finishing from a body, on by
+  default in double-sided jobs (a single-sided job ignores it). Round the model each side cuts
+  only down to the model's mid-plane plus **Mid-plane overlap** (0.5 mm), so side 1 and side 2
+  meet in the middle instead of each cutting through to the model's far side. The model's own
+  surface (a spoon's bowl) is still followed at any depth, and roughing puts a level on the
+  limit itself. On the sample spoon this takes the deepest cut from 1.21 in to under 1 in a
+  side and the cut time from 1 h 45 min to 1 h 12 min a side.
 - Changed: Export G-code may use 10 times the compute (fuel) it did, so a job with several 3D
   toolpaths exports as one file per side.
 

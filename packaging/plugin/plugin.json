@@ -1684,6 +1684,13 @@
               "$ref": "#/$defs/tab_width",
               "x-solidcraft-unit-from": "units"
             },
+            "mid_plane": {
+              "$ref": "#/$defs/mid_plane"
+            },
+            "mid_plane_overlap": {
+              "$ref": "#/$defs/mid_plane_overlap",
+              "x-solidcraft-unit-from": "units"
+            },
             "resolution": {
               "$ref": "#/$defs/resolution"
             },
@@ -1819,6 +1826,13 @@
             },
             "tab_width": {
               "$ref": "#/$defs/tab_width",
+              "x-solidcraft-unit-from": "units"
+            },
+            "mid_plane": {
+              "$ref": "#/$defs/mid_plane"
+            },
+            "mid_plane_overlap": {
+              "$ref": "#/$defs/mid_plane_overlap",
               "x-solidcraft-unit-from": "units"
             },
             "resolution": {
@@ -3102,6 +3116,18 @@
       "default": 8,
       "description": "With the model boundary: parts of the model narrower than this are tabs. The cut round the part leaves them out, so they reach across it and hold the part to the material",
       "title": "Tabs narrower than"
+    },
+    "mid_plane": {
+      "type": "boolean",
+      "default": true,
+      "description": "Double-sided jobs: round the model, cut only down to its mid-plane (plus the overlap), not through to its far side. Side 1 and side 2 each cut half and meet in the middle; the model's own surface is still followed at any depth. A single-sided job ignores it",
+      "title": "Stop at the model's mid-plane"
+    },
+    "mid_plane_overlap": {
+      "type": "number",
+      "default": 0.5,
+      "description": "With the mid-plane stop: how far past the mid-plane each side cuts, so the two cuts meet",
+      "title": "Mid-plane overlap"
     }
   }
 }
