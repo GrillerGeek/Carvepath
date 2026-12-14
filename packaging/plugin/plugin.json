@@ -29,6 +29,7 @@
       "inspect.measure",
       "view.pick",
       "model.mesh",
+      "solid.move",
       "plugin.preview"
     ],
     "limits": {
@@ -275,6 +276,12 @@
               "title": "Gap",
               "default": "0",
               "description": "The gap above or below the model: a number in the job's units, a fraction (3/4, 1 1/2) or with its unit (19 mm, 3/4 in)"
+            },
+            "place_model": {
+              "type": "boolean",
+              "default": true,
+              "title": "Move the model into the material",
+              "description": "When a 3D toolpath is made, move its body up or down so it sits in the material where the model position puts it, as it will be cut. The toolpaths are the same either way: this only places the body in the design"
             },
             "resolution": {
               "type": "string",
@@ -1670,6 +1677,20 @@
             "underside": {
               "$ref": "#/$defs/underside"
             },
+            "model_boundary": {
+              "$ref": "#/$defs/model_boundary"
+            },
+            "tab_width": {
+              "$ref": "#/$defs/tab_width",
+              "x-solidcraft-unit-from": "units"
+            },
+            "mid_plane": {
+              "$ref": "#/$defs/mid_plane"
+            },
+            "mid_plane_overlap": {
+              "$ref": "#/$defs/mid_plane_overlap",
+              "x-solidcraft-unit-from": "units"
+            },
             "resolution": {
               "$ref": "#/$defs/resolution"
             },
@@ -1799,6 +1820,20 @@
             },
             "underside": {
               "$ref": "#/$defs/underside"
+            },
+            "model_boundary": {
+              "$ref": "#/$defs/model_boundary"
+            },
+            "tab_width": {
+              "$ref": "#/$defs/tab_width",
+              "x-solidcraft-unit-from": "units"
+            },
+            "mid_plane": {
+              "$ref": "#/$defs/mid_plane"
+            },
+            "mid_plane_overlap": {
+              "$ref": "#/$defs/mid_plane_overlap",
+              "x-solidcraft-unit-from": "units"
             },
             "resolution": {
               "$ref": "#/$defs/resolution"
@@ -3069,6 +3104,30 @@
       "default": false,
       "description": "Cut the model's underside, from side 2 of a double-sided job: the model is read from below, as it lies once the material is turned over",
       "title": "Underside (side 2)"
+    },
+    "model_boundary": {
+      "type": "boolean",
+      "default": true,
+      "description": "Machining limit: keep the tool's centre over the model's outline, leaving the material round it uncut. A part with tabs stays held by them to that material; off, the whole box round the model is cut to its floor",
+      "title": "Machining limit: model boundary"
+    },
+    "tab_width": {
+      "type": "number",
+      "default": 8,
+      "description": "With the model boundary: parts of the model narrower than this are tabs. The cut round the part leaves them out, so they reach across it and hold the part to the material",
+      "title": "Tabs narrower than"
+    },
+    "mid_plane": {
+      "type": "boolean",
+      "default": true,
+      "description": "Double-sided jobs: round the model, cut only down to its mid-plane (plus the overlap), not through to its far side. Side 1 and side 2 each cut half and meet in the middle; the model's own surface is still followed at any depth. A single-sided job ignores it",
+      "title": "Stop at the model's mid-plane"
+    },
+    "mid_plane_overlap": {
+      "type": "number",
+      "default": 0.5,
+      "description": "With the mid-plane stop: how far past the mid-plane each side cuts, so the two cuts meet",
+      "title": "Mid-plane overlap"
     }
   }
 }

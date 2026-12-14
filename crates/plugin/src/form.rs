@@ -389,6 +389,10 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
                 tool: tool_from(p, tool_type(p, t.entry)?, &d.tool)?,
                 allowance: num(p, "allowance", d.allowance)?,
                 ramp_angle_deg: num(p, "ramp_angle_deg", d.ramp_angle_deg)?,
+                model_boundary: model_boundary(p)?,
+                boundary_offset: None,
+                tab_width: Some(num(p, "tab_width", carvepath_engine::relief::DEFAULT_TAB_WIDTH)?),
+                mid_plane: mid_plane(p)?,
                 source: relief_source(p, detail)?,
                 image: image_relief(p)?,
             })
@@ -400,6 +404,10 @@ pub fn toolpath_kind_from_form(t: &Toolpath, p: &Value, detail: f64) -> Result<K
                 direction: choice::<RasterDir>(p, "direction", "x", "x, y, xy")?,
                 allowance: num(p, "allowance", d.allowance)?,
                 tolerance: num(p, "tolerance", d.tolerance)?,
+                model_boundary: model_boundary(p)?,
+                boundary_offset: None,
+                tab_width: Some(num(p, "tab_width", carvepath_engine::relief::DEFAULT_TAB_WIDTH)?),
+                mid_plane: mid_plane(p)?,
                 source: relief_source(p, detail)?,
                 image: image_relief(p)?,
             })
@@ -478,6 +486,21 @@ fn image_relief(p: &Value) -> Result<Option<ImageRelief>, PluginError> {
     })
 }
 
+/// Machining limit › Model boundary: for a body only (an image has no outline: it is all
+/// model). On unless the form says otherwise, as in Vectric.
+fn model_boundary(p: &Value) -> Result<bool, PluginError> {
+    Ok(flag(p, "model_boundary", true) && image_relief(p)?.is_none())
+}
+
+/// Double-sided: how far past the model's mid-plane each side cuts, when it stops there (on by
+/// default; a single-sided job turns it off, see `kind_for`).
+fn mid_plane(p: &Value) -> Result<Option<f64>, PluginError> {
+    if !flag(p, "mid_plane", true) || image_relief(p)?.is_some() {
+        return Ok(None);
+    }
+    Ok(Some(num(p, "mid_plane_overlap", carvepath_engine::relief::DEFAULT_MID_PLANE_OVERLAP)?.max(0.0)))
+}
+
 fn relief_source(p: &Value, detail: f64) -> Result<ReliefSource, PluginError> {
     let d = ReliefSource::default();
     let s = ReliefSource {
@@ -518,6 +541,7 @@ pub fn job_setup_from_form(p: &Value, base: &setup::JobSetup) -> Result<setup::J
         resolution: choice(p, "resolution", &word(base.resolution), "standard, high, very_high")?,
         model_position: Some(choice(p, "model_position", &word(base.model_position.unwrap_or_default()), "gap_above, gap_below")?),
         model_gap: Some(len("model_gap", base.model_gap.unwrap_or(0.0))?),
+        place_model: flag(p, "place_model", base.place_model),
     };
     j.check().map_err(|e| bad("material", e))?;
     Ok(j)

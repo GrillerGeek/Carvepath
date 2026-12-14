@@ -292,3 +292,35 @@ fn g_code_units_follow_the_job_s_until_a_machine_setup_is_saved() {
     // No setup at all: mm, as always.
     assert_eq!(Post::from_setup(&Setup::default(), 5.0).units, Units::Mm);
 }
+
+#[test]
+fn a_body_is_lifted_into_the_material_where_the_model_position_puts_it() {
+    use carvepath_engine::setup::{JobSetup, ModelPosition, Setup, body_lift};
+    // 31.75 thick, a 29.56 model centred on Z0, 1.1176 below the top (the spoon's setup).
+    let job = JobSetup { thickness: 31.75, model_position: Some(ModelPosition::GapAbove), model_gap: Some(1.1176), ..JobSetup::default() };
+    let st = Setup { job: Some(job), ..Setup::default() };
+    let (lo, hi) = (-15.13, 14.43);
+    let dz = body_lift(lo, hi, 0.0, false, &st).unwrap();
+    assert!((hi + dz + 1.1176).abs() < 1e-9, "top at -gap: {}", hi + dz);
+    // Read from below, it lands in the same place.
+    assert!((body_lift(lo, hi, 0.0, true, &st).unwrap() - dz).abs() < 1e-9);
+    // Once there, it stays.
+    assert_eq!(body_lift(lo + dz, hi + dz, 0.0, false, &st), None);
+    // Gap below: the model's bottom that far above the material's underside.
+    let below = Setup { job: Some(JobSetup { model_position: Some(ModelPosition::GapBelow), model_gap: Some(1.0), ..job }), ..Setup::default() };
+    let dz = body_lift(lo, hi, 0.0, false, &below).unwrap();
+    assert!((lo + dz + 31.75 - 1.0).abs() < 1e-9, "bottom 1 mm above the underside: {}", lo + dz);
+    // A trimmed top stays above the material: the part the toolpath uses starts at the gap.
+    let dz = body_lift(lo, hi, 2.0, false, &st).unwrap();
+    assert!((hi - 2.0 + dz + 1.1176).abs() < 1e-9);
+    // Off, or no Job Setup: left where it is.
+    let off = Setup { job: Some(JobSetup { place_model: false, ..job }), ..Setup::default() };
+    assert_eq!(body_lift(lo, hi, 0.0, false, &off), None);
+    assert_eq!(body_lift(lo, hi, 0.0, false, &Setup::default()), None);
+}
+
+#[test]
+fn setups_from_before_place_model_place_the_model() {
+    let j: carvepath_engine::setup::JobSetup = serde_json::from_value(serde_json::json!({ "thickness": 12.0 })).unwrap();
+    assert!(j.place_model);
+}

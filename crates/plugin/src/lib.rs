@@ -302,8 +302,17 @@ fn for_drawing(def: &ToolpathDef, span: f64) -> ToolpathDef {
 /// The toolpath's settings, with a library tool's exact shape, flutes and number when the form
 /// names one ("tool").
 fn kind_for(t: &Toolpath, p: &Value) -> Result<Kind, PluginError> {
-    let detail = read_setup()?.job.map_or(1.0, |j| j.resolution.detail());
+    let st = read_setup()?;
+    let detail = st.job.map_or(1.0, |j| j.resolution.detail());
     let mut kind = form::toolpath_kind_from_form(t, p, detail)?;
+    // The mid-plane stop is for double-sided jobs: one side alone cuts round the model to its far side.
+    if !st.job.is_some_and(|j| j.double_sided()) {
+        match &mut kind {
+            Kind::Roughing3d(r) => r.mid_plane = None,
+            Kind::Finishing3d(f) => f.mid_plane = None,
+            _ => {}
+        }
+    }
     if let Some(tool) = tooldb::lookup(p)? {
         kind.use_library_tool(&tool).map_err(|e| bad("tool", e.0))?;
     }
@@ -482,11 +491,31 @@ fn read_model(body: &str, src: &relief::ReliefSource, tool_diameter: f64) -> Res
     Ok((r, values))
 }
 
+/// Job Setup › Move the model into the material: move the body up or down so it sits in the
+/// material where the model position puts it, before it is read (a model read by rays is kept
+/// under its box, which the move changes). Not in a preview, and not for a scaled model, whose
+/// toolpath model is not the body as it stands. Returns how far it moved, mm.
+fn place_body(body: &str, src: &relief::ReliefSource) -> Result<Option<f64>, PluginError> {
+    if in_preview() || (src.scale - 1.0).abs() > 1e-9 || (src.z_scale - 1.0).abs() > 1e-9 {
+        return Ok(None);
+    }
+    let st = read_setup()?;
+    if !st.job.is_some_and(|j| j.place_model) {
+        return Ok(None);
+    }
+    let m = run("inspect.measure", json!({ "bodies": [body] }))?;
+    let (min, max) = relief::bbox_from_measure(&m, body).map_err(|e| bad("body", e.0))?;
+    let Some(dz) = setup::body_lift(min[2], max[2], src.top_offset, src.underside, &st) else { return Ok(None) };
+    run("solid.move", json!({ "bodies": [body], "translate": [0.0, 0.0, dz], "name": "Carvepath: model into the material" }))?;
+    Ok(Some((dz * 1000.0).round() / 1000.0))
+}
+
 /// Create or replace a 3D toolpath, machining a body.
 fn save_relief(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginError> {
     let kind = kind_for(t, p)?;
     let body = pick_body(p)?;
     let (src, tool_d) = kind.relief().map(|(s, d)| (s.clone(), d)).ok_or_else(|| bad("body", "this toolpath is not made from a body"))?;
+    let moved = place_body(&body, &src)?;
     let (rm, mut values) = read_model(&body, &src, tool_d)?;
     let mut hm = rm.map;
     // The Job Setup's model position lowers the model in the material.
@@ -530,6 +559,7 @@ fn save_relief(t: &Toolpath, p: &Value, form: &Value) -> Result<Value, PluginErr
         "body": body,
         "model_samples": { "grid": [hm.nx, hm.ny], "spacing_mm": (hm.d * 10000.0).round() / 10000.0, "read_by": read_by },
         "note": rm.note,
+        "moved_body_mm": moved,
         "operations": summary(&ops),
         "preview": preview,
         "toolpaths": toolpath_list(&job, "source"),
@@ -828,6 +858,7 @@ fn job_setup_fields(s: &setup::Setup, values: &Value) -> Value {
     let (position, gap) = s.model_placement();
     o["model_position"] = d(json!(word(position)));
     o["model_gap"] = d(json!(form::length_text(gap, shown)));
+    o["place_model"] = d(json!(j.place_model));
     // As Vectric shows them: the model's thickness and its modeling plane.
     let r = |v: f64| (v / shown.mm() * 10000.0).round() / 10000.0;
     let u = word(shown);

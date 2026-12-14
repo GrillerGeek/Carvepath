@@ -407,3 +407,90 @@ fn roughing_plunges_into_spots_the_tool_all_but_covers() {
         assert!(pass.moves.iter().all(|m| (m.to[2] - level).abs() < 1e-9), "a ramp in {:?}", &pass.moves[..2]);
     }
 }
+
+/// A 10 x 10 block standing 4 mm proud of a 10 mm floor, in the middle of a 40 x 40 map: the
+/// floor is where no ray met the body.
+fn block() -> Heightmap {
+    Heightmap::from_fn(81, 81, -20.0, -20.0, 0.5, |x, y| if x.abs() <= 5.0 && y.abs() <= 5.0 { -6.0 } else { -10.0 })
+}
+
+#[test]
+fn the_model_boundary_keeps_the_tools_centre_over_the_model() {
+    let hm = block();
+    let tool = Tool { kind: ToolKind::EndMill, diameter: 6.0, stepover: 0.4, pass_depth: 3.0, ..Tool::default() };
+    let rough = |model_boundary| roughing(&hm, &RoughParams { tool: tool.clone(), allowance: 0.0, model_boundary, ..Default::default() }).unwrap();
+    let far = |op: &carvepath_engine::ops::Operation| {
+        op.passes.iter().flat_map(|p| p.moves.iter()).map(|m| m.to[0].abs().max(m.to[1].abs())).fold(0.0, f64::max)
+    };
+    // Without it the floor round the block is cleared out to the map's edge. With it the centre
+    // stays within the tool's radius (and four cells) of the block, so the tool still comes down
+    // to the floor beside it, cutting it free, and the material beyond is left.
+    let reach = 5.0 + 3.0 + 2.0 + 0.5 + 1e-6;
+    assert!(far(&rough(false)) > 12.0, "unlimited: {}", far(&rough(false)));
+    let limited = rough(true);
+    assert!(far(&limited) <= reach, "limited: {}", far(&limited));
+    let deepest = limited.passes.iter().flat_map(|p| p.moves.iter()).map(|m| m.to[2]).fold(0.0, f64::min);
+    assert!((deepest + 10.0).abs() < 1e-6, "down to the floor beside the block: {deepest}");
+    // An offset of its own: the centre stays within it.
+    let wide =
+        roughing(&hm, &RoughParams { tool: tool.clone(), allowance: 0.0, model_boundary: true, boundary_offset: Some(6.0), ..Default::default() })
+            .unwrap();
+    assert!(far(&wide) > reach && far(&wide) <= 11.0 + 0.5 + 1e-6, "offset 6: {}", far(&wide));
+    let fin = |model_boundary| {
+        finishing(
+            &hm,
+            &FinishParams {
+                tool: Tool { kind: ToolKind::BallNose, diameter: 3.0, stepover: 0.2, ..Tool::default() },
+                model_boundary,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    assert!(far(&fin(false)) > 12.0);
+    let limited = fin(true);
+    assert!(far(&limited) <= 5.0 + 1.5 + 2.0 + 0.5 + 1e-6, "limited finish: {}", far(&limited));
+    // Each raster line over the block is a pass of its own: the tool lifts off between them.
+    assert!(limited.passes.len() > 1);
+}
+
+/// A 12 mm block standing 18 mm off its far side (-20), its top (-2) dished down to -15 in the
+/// middle: deeper than its mid-plane (-11).
+fn dished_block() -> Heightmap {
+    Heightmap::from_fn(81, 81, -20.0, -20.0, 0.5, |x, y| {
+        if x.abs() <= 2.0 && y.abs() <= 2.0 {
+            -15.0
+        } else if x.abs() <= 6.0 && y.abs() <= 6.0 {
+            -2.0
+        } else {
+            -20.0
+        }
+    })
+}
+
+#[test]
+fn the_mid_plane_stop_cuts_round_the_model_only_halfway_but_follows_the_model_deeper() {
+    let hm = dished_block();
+    assert!((hm.mid_plane() + 11.0).abs() < 1e-9);
+    let deepest = |op: &carvepath_engine::ops::Operation, over: bool| {
+        op.passes
+            .iter()
+            .flat_map(|p| p.moves.iter())
+            .filter(|m| !m.rapid && (m.to[0].abs().max(m.to[1].abs()) <= 1.0) == over)
+            .map(|m| m.to[2])
+            .fold(0.0, f64::min)
+    };
+    let tool = Tool { kind: ToolKind::EndMill, diameter: 2.0, stepover: 0.4, pass_depth: 2.0, ..Tool::default() };
+    let rough = |mid_plane| roughing(&hm, &RoughParams { tool: tool.clone(), allowance: 0.0, mid_plane, ..Default::default() }).unwrap();
+    let ball = Tool { kind: ToolKind::BallNose, diameter: 2.0, stepover: 0.2, ..Tool::default() };
+    let fin = |mid_plane| finishing(&hm, &FinishParams { tool: ball.clone(), mid_plane, ..Default::default() }).unwrap();
+    // Through to the far side round the block without it; to the mid-plane less the overlap with it.
+    assert!((deepest(&rough(None), false) + 20.0).abs() < 1e-6);
+    assert!((deepest(&rough(Some(0.5)), false) + 11.5).abs() < 1e-6, "{}", deepest(&rough(Some(0.5)), false));
+    assert!((deepest(&fin(None), false) + 20.0).abs() < 1e-6);
+    assert!((deepest(&fin(Some(0.5)), false) + 11.5).abs() < 1e-6, "{}", deepest(&fin(Some(0.5)), false));
+    // The dish, below the mid-plane, is still cut to its bottom.
+    for op in [rough(Some(0.5)), fin(Some(0.5))] {
+        assert!(deepest(&op, true) <= -15.0 + 0.05, "{}: dish {}", op.name, deepest(&op, true));
+    }
+}
