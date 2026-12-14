@@ -4,6 +4,18 @@ Carvepath is released as two SolidCraft plugins, each from its own repository: *
 (`CAMCarve/Carvepath`) and **Export G-code** (`CAMCarve/carvepath-exporter`). Both are built
 from this repository and released together.
 
+## Unreleased: 3D toolpaths on side 2
+
+- New: **Underside (side 2)** on 3D Roughing and 3D Finishing from a body. In a double-sided job
+  the model is read from below, as it lies once the material is turned over, placed from the
+  material's underside (thickness less the gap above and the model's thickness), and written
+  with side 2's files, mirrored for the flip like every other side-2 toolpath. Both faces of a
+  carved part (a spoon, a spatula) now come from one body in one design. A single-sided job
+  refuses it with a note to set the job type. Image reliefs still cut side 1 only.
+- Fixed: **3D Roughing** ramped round spots the tool all but covers (a ring shorter than the tool
+  is wide) hundreds of times over, so a spoon's top made 3.4 million moves and ran out of the
+  plugin's 128 MiB. It now plunges into those spots: the same spoon roughs in 373,000 moves.
+
 ## 0.5.0: Tool dropdowns by name, buttons without an empty dialog
 
 Carvepath now needs **SolidCraft 0.62.0** or newer (it needed 0.59.0); older releases refuse to

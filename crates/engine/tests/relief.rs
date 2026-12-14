@@ -386,3 +386,24 @@ fn a_bodys_sides_are_cut_down_to_the_floor_all_round() {
         }
     }
 }
+
+#[test]
+fn roughing_plunges_into_spots_the_tool_all_but_covers() {
+    // A 7 mm square pit 3 mm deep in a flat top: a 6.35 mm end mill's centre fits a spot under a
+    // millimetre across. A 3 degree ramp round it would circle it hundreds of times.
+    let hm = Heightmap::from_fn(201, 201, 0.0, 0.0, 0.1, |x, y| if (x - 10.0).abs() < 3.5 && (y - 10.0).abs() < 3.5 { -3.0 } else { 0.0 });
+    let p = RoughParams {
+        tool: Tool { diameter: 6.35, pass_depth: 3.0, stepover: 0.4, ..Tool::default() },
+        allowance: 0.0,
+        ramp_angle_deg: 3.0,
+        ..Default::default()
+    };
+    let op = roughing(&hm, &p).unwrap();
+    let moves: usize = op.passes.iter().map(|p| p.moves.len()).sum();
+    assert!(moves < 200, "{moves} moves for one small spot");
+    // No ramp: every move is at the pass's level (the writer feeds straight down to the first).
+    for pass in &op.passes {
+        let level = pass.moves.last().unwrap().to[2];
+        assert!(pass.moves.iter().all(|m| (m.to[2] - level).abs() < 1e-9), "a ramp in {:?}", &pass.moves[..2]);
+    }
+}

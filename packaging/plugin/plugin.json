@@ -1667,6 +1667,9 @@
             "top_offset": {
               "$ref": "#/$defs/top_offset"
             },
+            "underside": {
+              "$ref": "#/$defs/underside"
+            },
             "resolution": {
               "$ref": "#/$defs/resolution"
             },
@@ -1793,6 +1796,9 @@
             },
             "top_offset": {
               "$ref": "#/$defs/top_offset"
+            },
+            "underside": {
+              "$ref": "#/$defs/underside"
             },
             "resolution": {
               "$ref": "#/$defs/resolution"
@@ -3057,6 +3063,12 @@
       "description": "How far below the stock top the model's highest point sits",
       "x-solidcraft-unit-from": "units",
       "title": "Top offset"
+    },
+    "underside": {
+      "type": "boolean",
+      "default": false,
+      "description": "Cut the model's underside, from side 2 of a double-sided job: the model is read from below, as it lies once the material is turned over",
+      "title": "Underside (side 2)"
     }
   }
 }

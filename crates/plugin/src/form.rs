@@ -487,6 +487,7 @@ fn relief_source(p: &Value, detail: f64) -> Result<ReliefSource, PluginError> {
         resolution: num(p, "resolution", d.resolution)?,
         // The Job Setup's modeling resolution (export applies the current one again).
         detail,
+        underside: flag(p, "underside", d.underside),
     };
     s.check().map_err(|e| bad("scale", e.0))?;
     Ok(s)
