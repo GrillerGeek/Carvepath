@@ -39,3 +39,35 @@ jobs:
         with:
           name: carvepath-plugins
           path: dist/*.zip
+
+  laser-macos-check:
+    if: github.event_name == 'pull_request'
+    permissions: {}
+    name: Check native macOS laser GUI
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - name: Fetch exact public pull-request head without credentials
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GIT_TERMINAL_PROMPT: '0'
+          GIT_CONFIG_NOSYSTEM: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]]
+          [[ "$PR_HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init .
+          git remote add origin https://github.com/GrillerGeek/Carvepath.git
+          git -c credential.helper= -c http.extraheader= -c core.hooksPath=/dev/null fetch --depth=1 origin "refs/pull/$PR_NUMBER/head"
+          git -c core.hooksPath=/dev/null checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Compile native GUI without launching app or devices
+        run: cargo check --locked --manifest-path apps/laser/Cargo.toml --target aarch64-apple-darwin
